@@ -11,7 +11,7 @@ export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => vo
 
   async function handleSubmit() {
     if (!url) {
-      setError("Kérlek adj meg egy URL-t");
+      setError("Valid URL required");
       return;
     }
 
@@ -30,12 +30,12 @@ export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => vo
       const data = await res.json();
 
       if (!data.success) {
-        throw new Error(data.error || "Hiba történt");
+        throw new Error(data.error || "An error occured");
       }
 
       onData(data.tracks || []);
     } catch (err) {
-      setError("Nem sikerült betölteni a playlistet");
+      setError("Failed to load playlist.");
       console.error(err);
     } finally {
       setLoading(false);
@@ -44,10 +44,11 @@ export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => vo
 
   return (
     <div className="flex flex-col items-center mt-10">
-        {error && <p className="text-red-500 mt-2 mb-4">{error}</p>}
+      {error && <p className="text-red-500 mt-2 mb-4 font-bold">{error}</p>}
       <input
-        className="w-200 border-2 border-gray-700 px-6 py-2 rounded-full"
-        placeholder="Spotify Playlist URL here..."
+        className="w-200 border-2 border-gray-700 px-6 py-2 rounded-xl shadow-sm shadow-gray-700 bg-white/5 transition-all duration-300
+        focus:outline-none focus:border-gray-600 text-gray-300"
+        placeholder="Public Spotify Playlist URL here..."
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         disabled={loading}
@@ -55,7 +56,7 @@ export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => vo
       
       <button
         onClick={handleSubmit}
-        className="bg-white mt-10 px-8 py-2 rounded-full text-black font-semibold"
+        className="bg-gray-100 mt-10 px-8 py-2 shadow-none rounded-full text-black font-semibold transition-all duration-300 hover:bg-white/80"
         disabled={loading}
       >
         {loading ? <Spinner /> : "GET QR"}

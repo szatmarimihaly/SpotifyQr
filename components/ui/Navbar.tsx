@@ -1,5 +1,6 @@
 import Image from "next/image"
 import Link from "next/link"
+import Github from "./Github"
 
 const Navbar = () => {
   return (
@@ -10,12 +11,15 @@ const Navbar = () => {
             width={150}
             height={50}
         />
-        <Link 
+        <div className="flex items-center gap-4">
+          <Link 
             href="/"
-            className="bg-white text-black font-bold px-4 py-2 rounded-full"
-        >
+            className="bg-white text-black font-bold px-4 py-2 rounded-full transition-all duration-300 hover:bg-white/80"
+          >
             Dashboard
-        </Link>
+          </Link>
+          <Github/>
+        </div>
     </nav>
   )
 }
