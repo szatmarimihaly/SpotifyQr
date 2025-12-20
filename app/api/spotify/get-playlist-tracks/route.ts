@@ -51,6 +51,7 @@ export async function POST(req: Request) {
         url: track.external_urls.spotify,
         album: track.album.name,
         release_date: track.album.release_date,
+        artist: track.artists.map((a : any) => a.name).join(", "),
       };
     });
 

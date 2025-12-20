@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import Spinner from "@/components/ui/Spinner"
+import Generate from "./ui/Generate";
 
 export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => void }) {
   const [url, setUrl] = useState("");
@@ -61,6 +62,10 @@ export default function PlaylistForm({ onData }: { onData: (tracks: any[]) => vo
       >
         {loading ? <Spinner /> : "GET QR"}
       </button>
+
+      {url && !loading && (
+        <Generate playlistUrl={url} />
+      )}
     </div>
   );
 }
