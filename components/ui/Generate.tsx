@@ -42,12 +42,15 @@ export default function Generate({ playlistUrl }: Props) {
 
             const a = document.createElement("a");
             a.href = url;
-            a.download = "spotify-playlist.docx";
+            a.download = "spotify-playlist-cards.zip";
             document.body.appendChild(a);
             a.click();
 
-            a.remove();
-            window.URL.revokeObjectURL(url);
+            // Clean up
+            setTimeout(() => {
+                a.remove();
+                window.URL.revokeObjectURL(url);
+            }, 100);
         } catch (err) {
             console.error("Generation error:", err);
             const errorMessage = err instanceof Error ? err.message : "Hiba történt a generálás során";

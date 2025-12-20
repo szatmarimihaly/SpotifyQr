@@ -4,6 +4,7 @@ import path from "path";
 import PizZip from "pizzip";
 import Docxtemplater from "docxtemplater";
 import QRCode from "qrcode";
+import JSZip from "jszip";
 import { getSpotifyAccessToken, getPlaylistTracks } from "@/lib/spotify";
 import { chunkArray } from "@/lib/chunks";
 
@@ -50,11 +51,14 @@ export async function POST(req: Request) {
     
     const tracks: SpotifyTrack[] = data.items.map((item: any) => {
       const track = item.track;
+      // Extract only the year from the release date (format: YYYY-MM-DD or YYYY)
+      const year = track.album.release_date.split('-')[0];
+      
       return {
         song: track.name,
         url: track.external_urls.spotify,
         album: track.album.name,
-        date: track.album.release_date,
+        date: year, // Only the year
         author: track.artists.map((a: any) => a.name).join(", "),
       };
     });
@@ -76,81 +80,110 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Template file not found" }, { status: 500 });
     }
 
-    const content = fs.readFileSync(templatePath, "binary");
-    const zip = new PizZip(content);
-    const doc = new Docxtemplater(zip, {
-      paragraphLoop: true,
-      linebreaks: true,
-    });
+    // Read template once
+    const templateContent = fs.readFileSync(templatePath, "binary");
 
-    console.log("Generating QR codes and building blocks...");
+    // Create a ZIP to hold all generated DOCX files
+    const outputZip = new JSZip();
 
-    // 🔹 Blocks feltöltése placeholder-ekkel
-    const renderedBlocks = await Promise.all(
-      blocks.map(async (blockTracks, blockIndex) => {
-        const blockData: Record<string, any> = {};
+    console.log("Generating individual DOCX files for each block...");
+
+    // Generate a separate DOCX for each block
+    for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+      const blockTracks = blocks[blockIndex];
+      
+      console.log(`\n=== Processing Block ${blockIndex + 1} ===`);
+
+      // Create a fresh document for this block
+      const zip = new PizZip(templateContent);
+
+      const doc = new Docxtemplater(zip, {
+        paragraphLoop: true,
+        linebreaks: true,
+      });
+
+      // Build data for this block
+      const blockData: Record<string, any> = {};
+
+      // Also generate QR code images
+      for (let i = 0; i < 8; i++) {
+        const idx = i + 1;
+        const t = blockTracks[i];
         
-        for (let i = 0; i < blockTracks.length; i++) {
-          const idx = i + 1;
-          const t = blockTracks[i];
+        if (t) {
+          console.log(`Track ${idx}: ${t.song} by ${t.author}`);
           
           try {
-            blockData[`qr${idx}`] = await QRCode.toBuffer(t.url);
+            // Generate QR code as PNG buffer
+            const qrBuffer = await QRCode.toBuffer(t.url, {
+              width: 300,
+              margin: 1,
+              type: 'png',
+            });
+            
+            // Save QR code as separate image in the ZIP
+            const qrFilename = `block-${blockIndex + 1}-qr${idx}.png`;
+            outputZip.file(qrFilename, qrBuffer);
+            
+            blockData[`qr${idx}`] = `(See ${qrFilename})`;
+            blockData[`qrurl${idx}`] = t.url;
             blockData[`song${idx}`] = t.song;
             blockData[`author${idx}`] = t.author;
             blockData[`album${idx}`] = t.album;
             blockData[`date${idx}`] = t.date;
           } catch (qrError) {
-            console.error(`Error generating QR code for track ${i} in block ${blockIndex}:`, qrError);
-            throw new Error(`Failed to generate QR code for track: ${t.song}`);
+            console.error(`Error generating QR code:`, qrError);
+            throw new Error(`Failed to generate QR code for: ${t.song}`);
           }
+        } else {
+          // Empty position
+          blockData[`qr${idx}`] = "";
+          blockData[`qrurl${idx}`] = "";
+          blockData[`song${idx}`] = "";
+          blockData[`author${idx}`] = "";
+          blockData[`album${idx}`] = "";
+          blockData[`date${idx}`] = "";
         }
-        
-        return blockData;
-      })
-    );
+      }
 
-    console.log("Rendering document...");
-    
-    console.log("Logging track data for template:");
+      // Render this block's document
+      try {
+        doc.render(blockData);
+        console.log(`Rendered block ${blockIndex + 1} successfully`);
+      } catch (renderError) {
+        console.error(`Error rendering block ${blockIndex + 1}:`, renderError);
+        throw renderError;
+      }
 
-    renderedBlocks.forEach((block, blockIndex) => {
-    console.log(`--- Block ${blockIndex + 1} ---`);
-    for (let i = 1; i <= 8; i++) { // assuming 8 placeholders per block
-        const song = block[`song${i}`];
-        const author = block[`author${i}`];
-        const date = block[`date${i}`];
-        const qr = block[`qr${i}`];
+      // Generate the DOCX buffer
+      const docxBuffer = doc.getZip().generate({
+        type: "nodebuffer",
+        compression: "DEFLATE",
+      }) as Buffer;
 
-        if (song || author || date || qr) {
-        console.log(`Track ${i}:`);
-        console.log(`  song: ${song}`);
-        console.log(`  author: ${author}`);
-        console.log(`  date: ${date}`);
-        console.log(`  qr: ${qr ? `[Buffer ${qr.length} bytes]` : null}`);
-        }
+      // Add to ZIP with numbered filename
+      const filename = `spotify-playlist-block-${blockIndex + 1}.docx`;
+      outputZip.file(filename, docxBuffer);
+      
+      console.log(`Generated: ${filename}`);
     }
-    });
 
+    console.log("\n=== Creating ZIP file ===");
 
-    doc.render({ blocks: renderedBlocks });
-
-    console.log("Generating buffer...");
-    const buffer = doc.getZip().generate({
+    // Generate the final ZIP
+    const zipBuffer = await outputZip.generateAsync({
       type: "nodebuffer",
       compression: "DEFLATE",
-    }) as Buffer;
+    });
 
-    // Convert Buffer to Uint8Array for NextResponse compatibility
-    const uint8Array = new Uint8Array(buffer);
+    const uint8Array = new Uint8Array(zipBuffer);
 
-    console.log("DOCX generation successful!");
+    console.log("ZIP generation successful!");
 
     return new NextResponse(uint8Array, {
       headers: {
-        "Content-Type":
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        "Content-Disposition": `attachment; filename="spotify-playlist.docx"`,
+        "Content-Type": "application/zip",
+        "Content-Disposition": `attachment; filename="spotify-playlist-cards.zip"`,
       },
     });
   } catch (err) {
